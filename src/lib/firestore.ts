@@ -26,6 +26,7 @@ import {
   Testimonial,
   NextTrip,
 } from "@/types";
+import { resolveMediaDeep } from "@/lib/media";
 
 // Collection names
 export const COLLECTIONS = {
@@ -41,11 +42,14 @@ export const COLLECTIONS = {
 } as const;
 
 // --- Helpers ---
+// Convertit les Timestamp en Date et redirige les anciennes URLs Firebase Storage vers Vercel Blob
 function fromTimestamp(data: DocumentData): DocumentData {
   const result = { ...data };
   for (const key in result) {
     if (result[key] instanceof Timestamp) {
       result[key] = result[key].toDate();
+    } else {
+      result[key] = resolveMediaDeep(result[key]);
     }
   }
   return result;
