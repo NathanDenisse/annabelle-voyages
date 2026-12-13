@@ -1,16 +1,31 @@
-import {
-  ref,
-  uploadBytes,
-  uploadBytesResumable,
-  getDownloadURL,
-  deleteObject,
-} from "firebase/storage";
-import { storage } from "./firebase";
+import { upload } from "@vercel/blob/client";
+import { auth } from "./firebase";
+import { MEDIA_BASE_URL } from "./media";
 import { addStorageEntry, deleteStorageEntryByUrl } from "./firestore";
 import imageCompression from "browser-image-compression";
 
 const MAX_IMAGE_SIZE = 50 * 1024 * 1024; // 50 MB
-const MAX_VIDEO_SIZE = 500 * 1024 * 1024; // 500 MB
+const MAX_VIDEO_SIZE = 100 * 1024 * 1024; // 100 MB (limite du stockage gratuit : privilégier YouTube pour les longues vidéos)
+
+/** Envoie un fichier vers Vercel Blob (jeton délivré par /api/blob-upload, réservé à l'admin connecté). */
+async function putBlob(
+  path: string,
+  body: Blob,
+  contentType: string,
+  onProgress?: (percent: number) => void
+): Promise<string> {
+  const idToken = await auth.currentUser?.getIdToken();
+  if (!idToken) throw new Error("Session expirée : reconnectez-vous à l'admin");
+  const blob = await upload(path, body, {
+    access: "public",
+    handleUploadUrl: "/api/blob-upload",
+    clientPayload: idToken,
+    contentType,
+    multipart: body.size > 20 * 1024 * 1024,
+    onUploadProgress: onProgress ? ({ percentage }) => onProgress(Math.round(percentage)) : undefined,
+  });
+  return blob.url;
+}
 
 export async function compressImage(
   file: File,
@@ -37,15 +52,9 @@ export async function uploadImage(
   const compressed = await compressImage(file, 1920, 0.8);
   const thumbnail = await compressImage(file, 400, 0.75);
 
-  const mainRef = ref(storage, `${path}/original.jpg`);
-  const thumbRef = ref(storage, `${path}/thumbnail.jpg`);
-
-  await uploadBytes(mainRef, compressed);
-  await uploadBytes(thumbRef, thumbnail);
-
   const [url, thumbnailUrl] = await Promise.all([
-    getDownloadURL(mainRef),
-    getDownloadURL(thumbRef),
+    putBlob(`${path}/original.jpg`, compressed, "image/jpeg"),
+    putBlob(`${path}/thumbnail.jpg`, thumbnail, "image/jpeg"),
   ]);
 
   // Track both files
@@ -61,33 +70,26 @@ export async function uploadSingleImage(
   maxSize: number = 1920
 ): Promise<string> {
   const compressed = await compressImage(file, maxSize, 0.85);
-  const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, compressed);
-  const url = await getDownloadURL(storageRef);
+  const url = await putBlob(path, compressed, "image/jpeg");
   // Track in Firestore
   addStorageEntry({ fileName: path, fileSize: compressed.size, uploadedAt: new Date(), type: "image", url }).catch(() => {});
   return url;
 }
 
-export async function deleteFile(path: string): Promise<void> {
-  try {
-    const storageRef = ref(storage, path);
-    await deleteObject(storageRef);
-  } catch {
-    // ignore
-  }
-}
-
-/** Delete a file in Firebase Storage by its download URL. Silently ignores errors. */
+/** Supprime un fichier hébergé sur Vercel Blob à partir de son URL. Ignore silencieusement les erreurs et les URLs externes. */
 export async function deleteFileByUrl(url: string): Promise<void> {
-  if (!url || !url.includes("firebasestorage")) return;
+  if (!url || !url.startsWith(`${MEDIA_BASE_URL}/`)) return;
   try {
-    const storageRef = ref(storage, url);
-    await deleteObject(storageRef);
-    // Remove tracking entry
+    const idToken = await auth.currentUser?.getIdToken();
+    if (!idToken) return;
+    await fetch("/api/blob-delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ url }),
+    });
     deleteStorageEntryByUrl(url).catch(() => {});
   } catch {
-    // ignore — file may already be deleted or URL may be external
+    // ignore — le fichier est peut-être déjà supprimé
   }
 }
 
@@ -194,42 +196,26 @@ export async function generateVideoThumbnail(videoFile: File): Promise<Blob | nu
   });
 }
 
-/** Upload a video thumbnail JPEG to Firebase Storage. */
+/** Envoie la miniature JPEG d'une vidéo. */
 export async function uploadVideoThumbnail(blob: Blob, path: string): Promise<string> {
-  const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, blob);
-  const url = await getDownloadURL(storageRef);
+  const url = await putBlob(path, blob, "image/jpeg");
   addStorageEntry({ fileName: path, fileSize: blob.size, uploadedAt: new Date(), type: "image", url }).catch(() => {});
   return url;
 }
 
-/** Upload a video file to Firebase Storage with progress callback. */
+/** Envoie une vidéo avec suivi de progression. */
 export async function uploadVideo(
   file: File,
   path: string,
   onProgress?: (percent: number) => void
 ): Promise<string> {
   if (file.size > MAX_VIDEO_SIZE) {
-    throw new Error(`Vidéo trop volumineuse (max ${MAX_VIDEO_SIZE / 1024 / 1024} Mo)`);
-  }
-  const storageRef = ref(storage, path);
-  const fileSize = file.size;
-  const uploadTask = uploadBytesResumable(storageRef, file);
-
-  return new Promise((resolve, reject) => {
-    uploadTask.on(
-      "state_changed",
-      (snapshot) => {
-        const percent = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
-        onProgress?.(percent);
-      },
-      (error) => reject(error),
-      async () => {
-        const url = await getDownloadURL(uploadTask.snapshot.ref);
-        // Track in Firestore
-        addStorageEntry({ fileName: path, fileSize, uploadedAt: new Date(), type: "video", url }).catch(() => {});
-        resolve(url);
-      }
+    throw new Error(
+      `Vidéo trop volumineuse (max ${MAX_VIDEO_SIZE / 1024 / 1024} Mo). Compressez-la ou ajoutez-la via un lien YouTube.`
     );
-  });
+  }
+  const contentType = file.type === "video/quicktime" ? "video/quicktime" : "video/mp4";
+  const url = await putBlob(path, file, contentType, onProgress);
+  addStorageEntry({ fileName: path, fileSize: file.size, uploadedAt: new Date(), type: "video", url }).catch(() => {});
+  return url;
 }

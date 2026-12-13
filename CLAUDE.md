@@ -27,9 +27,9 @@ No test suite is configured.
 
 ## Architecture
 
-**Stack:** Next.js 14 (App Router) · TypeScript · Firebase (Firestore + Auth + Storage) · Tailwind CSS · Framer Motion · Embla Carousel · dnd-kit
+**Stack:** Next.js 14 (App Router) · TypeScript · Firebase (Firestore + Auth) · Vercel Blob (médias) · Tailwind CSS · Framer Motion · Embla Carousel · dnd-kit
 
-**Node:** `.node-version` says 22.x but `package.json` engines says 20.x — verify which runtime the deploy target uses before upgrading APIs.
+**Node:** `package.json` engines = 24.x (Vercel a abandonné Node 20).
 
 **Key path alias:** `@/*` → `./src/*`
 
@@ -37,7 +37,7 @@ No test suite is configured.
 
 **Component organization:** `src/components/site/` = public-facing sections, `src/components/admin/` = dashboard UI. Types live in `src/types/index.ts`.
 
-**Allowed image domains** (`next.config.js`): `firebasestorage.googleapis.com`, `img.youtube.com`, `i.ytimg.com`. Add new domains here when introducing external image sources.
+**Images:** `next/image` est en `unoptimized: true` (photos déjà redimensionnées avant envoi, évite le quota d'optimisation Vercel gratuit). Domaines distants autorisés dans `next.config.js`.
 
 ### Data Layer (Firebase, no ORM)
 
@@ -82,9 +82,15 @@ Two server-side API routes call the Anthropic API via direct `fetch` (no SDK dep
 
 Model: `claude-sonnet-4-20250514`. Requires `ANTHROPIC_API_KEY` in environment (not in `.env.local.example` — must be added manually).
 
-### Media Uploads
+### Media Uploads (Vercel Blob)
 
-`MediaUploader` component → client-side compression via `browser-image-compression` → Firebase Storage upload → URL stored in Firestore. MP4 videos auto-generate a JPEG thumbnail on upload.
+Les médias sont sur **Vercel Blob** (store `annabelle-media`, plan gratuit : 1 Go). Firebase Storage n'est plus utilisé (le projet Firebase n'a plus de facturation).
+
+- `MediaUploader` / `GalleryEditor` → compression côté navigateur (`browser-image-compression`) → `src/lib/storage.ts` (`putBlob`) → upload direct vers Blob avec un jeton délivré par `/api/blob-upload`. Cette route vérifie le jeton Firebase Auth de l'admin (`src/lib/server-auth.ts`, API Identity Toolkit, sans clé secrète).
+- Suppression : `/api/blob-delete` (même vérification, limitée à notre store).
+- Vidéos : 100 Mo max, privilégier YouTube pour les longues vidéos. Limite gratuite du store : 1 Go au total.
+- **Anciennes URLs** : Firestore contient encore des URLs `firebasestorage.googleapis.com`. `src/lib/media.ts` les réécrit à la lecture (`resolveMediaDeep`, appelé dans `fromTimestamp`) vers `NEXT_PUBLIC_MEDIA_BASE_URL` (défaut : le store Blob) et remplace `.mov` par `.mp4`.
+- Sauvegarde des originaux Firebase : `~/Autres/annabelle-voyages-backup/` (hors dépôt).
 
 ## Environment Variables
 
@@ -97,6 +103,7 @@ NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
 NEXT_PUBLIC_FIREBASE_APP_ID
 ANTHROPIC_API_KEY          # For /api/translate and /api/suggest (not in example file)
+BLOB_READ_WRITE_TOKEN      # Ajouté automatiquement par Vercel (store Blob connecté au projet)
 FIREBASE_ADMIN_PROJECT_ID  # Only needed for seed script
 ```
 
