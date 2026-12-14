@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, useRef, useEffect, memo, useCallback } from "react";
-import { useInView } from "framer-motion";
-import Image from "next/image";
-import { MapPin, X, Volume2, VolumeX } from "lucide-react";
+import { useInView, motion, AnimatePresence } from "framer-motion";
+import { MapPin, X } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { t, filterLabels } from "@/lib/i18n";
 import { PortfolioItem, MediaCategory, SiteContent, CATEGORY_LABELS, MediaItem } from "@/types";
@@ -11,6 +10,10 @@ import ScrollTeaser from "./ScrollTeaser";
 import { getYouTubeId } from "@/lib/storage";
 import ItemModal from "./ItemModal";
 import MediaCarousel, { CardFormat } from "./MediaCarousel";
+import CardPreview from "./CardPreview";
+import VideoPlayer from "./VideoPlayer";
+import { useOverlayOpen } from "@/hooks/useVideoPlayback";
+import { useScrollLock } from "@/hooks/useScrollLock";
 
 interface PortfolioProps {
   items: PortfolioItem[];
@@ -39,73 +42,26 @@ const PortfolioCard = memo(function PortfolioCard({
   item: PortfolioItem;
   lang: "fr" | "en";
   format: CardFormat;
-  onClick: () => void;
+  onClick: (item: PortfolioItem) => void;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [isVisible, setIsVisible] = useState(false);
-  const [mp4Ready, setMp4Ready] = useState(false);
-
   const firstMedia = item.gallery[0] ?? null;
-  const isMp4 = firstMedia?.platform === "mp4";
-  const isYouTube = firstMedia?.type === "video" && !isMp4;
   const thumbnail = getCardThumbnail(item);
-  const youtubeId = isYouTube ? getYouTubeId(firstMedia.url) : null;
   const aspectClass = format === "vertical" ? "aspect-[9/16]" : "aspect-[16/10]";
   const mediaCount = item.gallery.length;
-
-  // Intersection Observer — autoplay/pause based on visibility
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => setIsVisible(entry.isIntersecting),
-      { rootMargin: "50px" }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  // Play/pause MP4
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (isVisible) { video.play().catch(() => {}); } else { video.pause(); }
-  }, [isVisible]);
+  const title = t(item.title, lang);
 
   return (
     <div
       ref={cardRef}
-      onClick={onClick}
-      className={`group relative rounded-2xl overflow-hidden cursor-pointer shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all duration-300 ${aspectClass}`}
+      onClick={() => onClick(item)}
+      role="button"
+      tabIndex={0}
+      aria-label={title}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(item); } }}
+      className={`group relative rounded-2xl overflow-hidden cursor-pointer shadow-lg transition-all duration-300 [@media(hover:hover)]:hover:shadow-xl [@media(hover:hover)]:hover:-translate-y-1 ${aspectClass}`}
     >
-      {/* Thumbnail fallback — fades out when MP4 video is ready */}
-      {thumbnail ? (
-        <Image src={thumbnail} alt={t(item.title, lang)} fill
-          className={`object-cover transition-opacity duration-700 ${mp4Ready ? "opacity-0" : "opacity-100"}`}
-          loading="lazy" />
-      ) : isMp4 ? (
-        <div className="absolute inset-0 bg-brown-900" />
-      ) : null}
-
-      {/* MP4 autoplay — muted, looping, like a GIF */}
-      {isMp4 && firstMedia.url && isVisible && (
-        <video ref={videoRef} src={firstMedia.url}
-          autoPlay muted loop playsInline preload="metadata"
-          onCanPlay={() => setMp4Ready(true)}
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${mp4Ready ? "opacity-100" : "opacity-0"}`}
-        />
-      )}
-
-      {/* YouTube autoplay embed — muted, no controls, looping */}
-      {isYouTube && youtubeId && isVisible && (
-        <iframe
-          src={`https://www.youtube.com/embed/${youtubeId}?autoplay=1&mute=1&loop=1&playlist=${youtubeId}&controls=0&showinfo=0&modestbranding=1&rel=0&playsinline=1&vq=small`}
-          allow="autoplay; encrypted-media"
-          className="absolute inset-0 w-full h-full border-none pointer-events-none"
-          loading="lazy"
-        />
-      )}
+      <CardPreview containerRef={cardRef} media={firstMedia} cover={thumbnail || null} alt={title} />
 
       <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent pointer-events-none" />
 
@@ -123,7 +79,7 @@ const PortfolioCard = memo(function PortfolioCard({
 
       <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-5 z-10 pointer-events-none">
         <h3 className="font-serif text-lg sm:text-xl font-medium text-white leading-tight line-clamp-2">
-          {t(item.title, lang)}
+          {title}
         </h3>
         <div className="flex items-center gap-1 mt-1">
           <MapPin size={11} className="text-white/60 flex-shrink-0" />
@@ -134,16 +90,10 @@ const PortfolioCard = memo(function PortfolioCard({
   );
 });
 
-// ─── Expanded Video Overlay (click to expand with sound + controls) ───
+// ─── Vidéo agrandie (son + commandes) ───
 function ExpandedVideo({ item, onClose }: { item: MediaItem; onClose: () => void }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [muted, setMuted] = useState(false);
-
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = prev; };
-  }, []);
+  useOverlayOpen();
+  useScrollLock();
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -151,38 +101,22 @@ function ExpandedVideo({ item, onClose }: { item: MediaItem; onClose: () => void
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
 
-  const toggleMute = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (videoRef.current) {
-      videoRef.current.muted = !videoRef.current.muted;
-      setMuted(videoRef.current.muted);
-    }
-  }, []);
-
-  if (item.platform === "mp4") {
-    const isVertical = item.format === "vertical";
-    return (
-      <div className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center" onClick={onClose}>
-        <div onClick={(e) => e.stopPropagation()} className={`relative ${isVertical ? "h-[90vh] max-w-sm" : "w-[95vw] max-w-4xl"}`}>
-          <video ref={videoRef} src={item.url} autoPlay loop playsInline controls
-            className="w-full h-full rounded-xl object-contain" />
-          <button onClick={toggleMute}
-            className="absolute top-3 left-3 p-2.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors z-10">
-            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-          </button>
-        </div>
-        <button onClick={onClose}
-          className="absolute top-4 right-4 p-3 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors z-10">
-          <X size={24} />
-        </button>
+  const isVertical = item.format !== "horizontal";
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
+      role="dialog" aria-modal="true"
+      className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()}
+        className={isVertical ? "h-[85vh] max-h-[85vh] aspect-[9/16] max-w-[92vw]" : "w-[95vw] max-w-4xl aspect-video"}>
+        <VideoPlayer src={item.url} poster={item.thumbnailUrl} className="w-full h-full rounded-xl overflow-hidden" />
       </div>
-    );
-  }
-
-  // YouTube/external → open in new tab
-  window.open(item.url, "_blank", "noopener");
-  onClose();
-  return null;
+      <button onClick={onClose} aria-label="Fermer"
+        className="absolute top-4 right-4 p-3 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors z-10">
+        <X size={24} />
+      </button>
+    </motion.div>
+  );
 }
 
 // ─── Main component ───
@@ -201,6 +135,9 @@ export default function Portfolio({ items, content }: PortfolioProps) {
 
   const getGallery = useCallback((item: PortfolioItem) => item.gallery, []);
   const getKey = useCallback((item: PortfolioItem) => item.id, []);
+
+  const closeModal = useCallback(() => setSelectedItem(null), []);
+  const closeExpanded = useCallback(() => setExpandedVideo(null), []);
 
   const handleCardClick = useCallback((item: PortfolioItem) => {
     const first = item.gallery[0];
@@ -224,7 +161,7 @@ export default function Portfolio({ items, content }: PortfolioProps) {
         item={item}
         lang={lang}
         format={format}
-        onClick={() => handleCardClick(item)}
+        onClick={handleCardClick}
       />
     ),
     [lang, handleCardClick]
@@ -269,20 +206,25 @@ export default function Portfolio({ items, content }: PortfolioProps) {
         <ScrollTeaser textFr="Ils m'ont fait confiance ↓" textEn="They trusted me ↓" target="#partnerships" light />
       </div>
 
-      {expandedVideo && (
-        <ExpandedVideo item={expandedVideo} onClose={() => setExpandedVideo(null)} />
-      )}
+      <AnimatePresence>
+        {expandedVideo && (
+          <ExpandedVideo key={expandedVideo.url} item={expandedVideo} onClose={closeExpanded} />
+        )}
+      </AnimatePresence>
 
+      <AnimatePresence>
       {selectedItem && (
         <ItemModal
+          key={selectedItem.id}
           gallery={selectedGallery}
           title={t(selectedItem.title, lang)}
           description={selectedItem.description ? t(selectedItem.description, lang) : undefined}
           location={selectedItem.location}
           categoryLabel={t(CATEGORY_LABELS[selectedItem.category], lang)}
-          onClose={() => setSelectedItem(null)}
+          onClose={closeModal}
         />
       )}
+      </AnimatePresence>
     </section>
   );
 }

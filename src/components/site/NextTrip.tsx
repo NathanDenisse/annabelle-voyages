@@ -1,8 +1,10 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState } from "react";
 import { useInView } from "framer-motion";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useBackgroundVideo } from "@/hooks/useVideoPlayback";
+import { posterUrl } from "@/lib/media";
 import { t } from "@/lib/i18n";
 import { NextTrip as NextTripType } from "@/types";
 import ScrollTeaser from "./ScrollTeaser";
@@ -19,25 +21,8 @@ export default function NextTrip({ data }: NextTripProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoReady, setVideoReady] = useState(false);
 
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !data.backgroundVideoUrl) return;
-    const tryPlay = () => { if (!video.paused) return; video.muted = true; video.play().catch(() => {}); };
-    tryPlay();
-    const t1 = setTimeout(tryPlay, 500);
-    const onVisibility = () => { if (document.visibilityState === "visible") tryPlay(); };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => { clearTimeout(t1); document.removeEventListener("visibilitychange", onVisibility); };
-  }, [data.backgroundVideoUrl]);
-
-  useEffect(() => {
-    const section = sectionRef.current;
-    const video = videoRef.current;
-    if (!section || !video) return;
-    const onTouch = () => { if (!video.paused) return; video.muted = true; video.play().catch(() => {}); };
-    section.addEventListener("touchstart", onTouch, { passive: true });
-    return () => section.removeEventListener("touchstart", onTouch);
-  }, []);
+  const { near } = useBackgroundVideo(sectionRef, videoRef, data.backgroundVideoUrl);
+  const poster = posterUrl(data.backgroundVideoUrl || undefined);
 
   if (!data.visible) return null;
 
@@ -53,14 +38,18 @@ export default function NextTrip({ data }: NextTripProps) {
       style={{ backgroundColor: "#0E7C7B" }}
     >
       {/* Background video */}
+      {poster && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={poster} alt="" aria-hidden="true" fetchPriority="high" className="absolute inset-0 w-full h-full object-cover" />
+      )}
       <video
         ref={videoRef}
-        src={data.backgroundVideoUrl || undefined}
-        autoPlay
+        src={near && data.backgroundVideoUrl ? data.backgroundVideoUrl : undefined}
+          poster={poster}
         muted
         loop
         playsInline
-        preload="metadata"
+        preload="auto"
         {...{ "webkit-playsinline": "true" }}
         onCanPlay={() => setVideoReady(true)}
         onPlaying={() => setVideoReady(true)}

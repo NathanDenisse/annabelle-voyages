@@ -7,6 +7,9 @@ import useEmblaCarousel from "embla-carousel-react";
 import { MediaItem } from "@/types";
 import { detectVideoSource, getYouTubeId } from "@/lib/storage";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useOverlayOpen } from "@/hooks/useVideoPlayback";
+import { useScrollLock } from "@/hooks/useScrollLock";
+import VideoPlayer from "./VideoPlayer";
 
 interface ItemModalProps {
   title: string;
@@ -34,12 +37,10 @@ export default function ItemModal({
   const closing = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Lock body scroll
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = prev; };
-  }, []);
+  const handleRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  useScrollLock();
+  useOverlayOpen();
 
   // Escape key
   useEffect(() => {
@@ -50,7 +51,7 @@ export default function ItemModal({
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
 
-  // Swipe-down-to-close (mobile) — only when scrolled to top
+  // Glisser vers le bas pour fermer (mobile) — uniquement depuis la poignée / l'en-tête
   useEffect(() => {
     let startY = 0, startX = 0, determined = false, isVertical = false;
 
@@ -64,7 +65,7 @@ export default function ItemModal({
 
     const onMove = (e: TouchEvent) => {
       if (closing.current) return;
-      const scrollTop = scrollRef.current?.scrollTop ?? 0;
+      const scrollTop = 0;
       const dy = e.touches[0].clientY - startY;
       const dx = e.touches[0].clientX - startX;
       if (!determined && (Math.abs(dy) > 8 || Math.abs(dx) > 8)) {
@@ -86,13 +87,18 @@ export default function ItemModal({
       isVertical = false;
     };
 
-    window.addEventListener("touchstart", onStart, { passive: true });
-    window.addEventListener("touchmove", onMove, { passive: true });
-    window.addEventListener("touchend", onEnd);
+    const zones = [handleRef.current, headerRef.current].filter(Boolean) as HTMLElement[];
+    zones.forEach((z) => {
+      z.addEventListener("touchstart", onStart, { passive: true });
+      z.addEventListener("touchmove", onMove, { passive: true });
+      z.addEventListener("touchend", onEnd);
+    });
     return () => {
-      window.removeEventListener("touchstart", onStart);
-      window.removeEventListener("touchmove", onMove);
-      window.removeEventListener("touchend", onEnd);
+      zones.forEach((z) => {
+        z.removeEventListener("touchstart", onStart);
+        z.removeEventListener("touchmove", onMove);
+        z.removeEventListener("touchend", onEnd);
+      });
     };
   }, [dragY, onClose]);
 
@@ -117,12 +123,12 @@ export default function ItemModal({
         className="absolute inset-0 bg-[#120E0C] flex flex-col"
       >
         {/* Mobile drag handle */}
-        <div className="flex justify-center pt-3 pb-0 md:hidden flex-shrink-0">
+        <div ref={handleRef} className="flex justify-center pt-3 pb-0 md:hidden flex-shrink-0">
           <div className="w-10 h-1 rounded-full bg-white/20" />
         </div>
 
         {/* Header */}
-        <div className="sticky top-0 z-10 bg-[#120E0C]/95 backdrop-blur-sm border-b border-white/10 px-5 py-4 flex items-start justify-between gap-4 flex-shrink-0">
+        <div ref={headerRef} className="sticky top-0 z-10 bg-[#120E0C]/95 backdrop-blur-sm border-b border-white/10 px-5 py-4 flex items-start justify-between gap-4 flex-shrink-0">
           <div className="flex-1 min-w-0">
             <h2 id="item-modal-title" className="font-serif italic text-xl md:text-2xl text-white leading-tight">{title}</h2>
             {description && (
@@ -540,52 +546,9 @@ const YouTubeFacade = memo(function YouTubeFacade({ videoId, isShort, isActive }
   );
 });
 
-// ─── Video with loading spinner ─────────────────────────────────────────────────
+// ─── Vidéo (lecteur fiable partagé) ─────────────────────────────────────────────
 
 const VideoWithLoader = memo(function VideoWithLoader({ item, isActive }: { item: MediaItem; isActive: boolean }) {
-  const [ready, setReady] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (isActive) {
-      video.play().catch(() => {});
-    } else {
-      video.pause();
-    }
-  }, [isActive]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    const video = videoRef.current;
-    return () => {
-      if (video) {
-        video.pause();
-        video.removeAttribute("src");
-        video.load();
-      }
-    };
-  }, []);
-
-  return (
-    <>
-      {!ready && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="w-10 h-10 border-2 border-white/20 border-t-white/70 rounded-full animate-spin" />
-        </div>
-      )}
-      <video
-        ref={videoRef}
-        src={item.url}
-        controls
-        playsInline
-        preload={isActive ? "auto" : "none"}
-        onCanPlay={() => setReady(true)}
-        className={`max-w-full max-h-full rounded-xl transition-opacity duration-300 ${
-          ready ? "opacity-100" : "opacity-0"
-        }`}
-      />
-    </>
-  );
+  const sizing = item.format === "horizontal" ? "w-full max-h-full aspect-video" : "h-full max-h-full aspect-[9/16] max-w-full";
+  return <VideoPlayer src={item.url} poster={item.thumbnailUrl} active={isActive} className={`${sizing} rounded-xl overflow-hidden`} />;
 });

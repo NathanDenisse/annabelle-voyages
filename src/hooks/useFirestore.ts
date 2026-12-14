@@ -99,9 +99,9 @@ function normalizePartnerships(items: Partnership[]): Partnership[] {
 
 // ─── Hooks ────────────────────────────────────────────────────────────────────
 
-export function useSiteContent() {
-  const [content, setContent] = useState<SiteContent | null>(null);
-  const [loading, setLoading] = useState(true);
+export function useSiteContent(initial?: SiteContent | null) {
+  const [content, setContent] = useState<SiteContent | null>(initial ?? null);
+  const [loading, setLoading] = useState(!initial);
 
   useEffect(() => {
     const unsubscribe = onSiteContentChange((data) => {
@@ -134,9 +134,9 @@ export function useSiteContent() {
   return { content: safeContent, loading };
 }
 
-export function useSocialLinks() {
-  const [socials, setSocials] = useState<SocialLinks | null>(null);
-  const [loading, setLoading] = useState(true);
+export function useSocialLinks(initial?: SocialLinks | null) {
+  const [socials, setSocials] = useState<SocialLinks | null>(initial ?? null);
+  const [loading, setLoading] = useState(!initial);
 
   useEffect(() => {
     const unsubscribe = onSocialLinksChange((data) => {
@@ -156,9 +156,9 @@ export function useSocialLinks() {
   return { socials: safeSocials, loading };
 }
 
-export function usePortfolio() {
-  const [items, setItems] = useState<PortfolioItem[]>([]);
-  const [loading, setLoading] = useState(true);
+export function usePortfolio(initial?: PortfolioItem[] | null) {
+  const [items, setItems] = useState<PortfolioItem[]>(initial ? normalizePortfolio(initial) : []);
+  const [loading, setLoading] = useState(!initial);
 
   useEffect(() => {
     const unsubscribe = onPortfolioChange((data) => {
@@ -171,9 +171,9 @@ export function usePortfolio() {
   return { items, loading };
 }
 
-export function usePartnerships() {
-  const [items, setItems] = useState<Partnership[]>([]);
-  const [loading, setLoading] = useState(true);
+export function usePartnerships(initial?: Partnership[] | null) {
+  const [items, setItems] = useState<Partnership[]>(initial ? normalizePartnerships(initial) : []);
+  const [loading, setLoading] = useState(!initial);
 
   useEffect(() => {
     const unsubscribe = onPartnershipsChange((data) => {
@@ -186,9 +186,9 @@ export function usePartnerships() {
   return { items: items.length > 0 ? items : defaultPartnerships, loading };
 }
 
-export function useTestimonials() {
-  const [items, setItems] = useState<Testimonial[]>([]);
-  const [loading, setLoading] = useState(true);
+export function useTestimonials(initial?: Testimonial[] | null) {
+  const [items, setItems] = useState<Testimonial[]>(initial ?? []);
+  const [loading, setLoading] = useState(!initial);
   const seededRef = useRef(false);
 
   useEffect(() => {
@@ -255,9 +255,9 @@ export function useStorageTracking() {
   return { entries, loading, totalBytes, todayBytes };
 }
 
-export function useNextTrip() {
-  const [data, setData] = useState<NextTrip | null>(null);
-  const [loading, setLoading] = useState(true);
+export function useNextTrip(initial?: NextTrip | null) {
+  const [data, setData] = useState<NextTrip | null>(initial ?? null);
+  const [loading, setLoading] = useState(!initial);
 
   useEffect(() => {
     const unsubscribe = onNextTripChange((d) => {

@@ -3,7 +3,7 @@
 import { useRef, useEffect, ReactNode } from "react";
 import useEmblaCarousel from "embla-carousel-react";
 import AutoScroll from "embla-carousel-auto-scroll";
-import { useBreakpoint } from "@/hooks/useBreakpoint";
+import { useOverlayState, autoplayDisallowed } from "@/hooks/useVideoPlayback";
 import { MediaItem } from "@/types";
 import { detectVideoSource } from "@/lib/storage";
 
@@ -48,49 +48,60 @@ export default function MediaCarousel<T>({
   getKey,
   reInitDeps = [],
 }: MediaCarouselProps<T>) {
-  const isDesktop = useBreakpoint();
+  const overlayOpen = useOverlayState();
 
   const autoScrollPlugin = useRef(AutoScroll({
-    speed: 0.8,
+    speed: 0.6,
     stopOnInteraction: false,
     stopOnMouseEnter: true,
-    startDelay: 0,
+    stopOnFocusIn: true,
+    startDelay: 2500, // reprise 2,5 s après un toucher : la carte touchée ne bouge pas
+    playOnInit: false,
   })).current;
 
   const [emblaRef, emblaApi] = useEmblaCarousel(
-    { loop: true, align: "start", dragFree: true, active: !isDesktop },
+    { loop: true, align: "start", dragFree: true },
     [autoScrollPlugin]
   );
 
   useEffect(() => {
     if (emblaApi) emblaApi.reInit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [emblaApi, isDesktop, ...reInitDeps]);
+  }, [emblaApi, ...reInitDeps]);
+
+  // Défilement automatique : seulement sur mobile, hors fenêtre ouverte, et si l'utilisateur accepte les animations
+  useEffect(() => {
+    if (!emblaApi) return;
+    const auto = emblaApi.plugins().autoScroll;
+    if (!auto) return;
+    const mobile = !window.matchMedia("(min-width: 1024px)").matches;
+    if (mobile && !overlayOpen && !autoplayDisallowed()) auto.play();
+    else auto.stop();
+  }, [emblaApi, overlayOpen]);
 
   if (items.length === 0) return null;
 
-  if (isDesktop) {
-    return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+  // Les deux mises en page sont rendues ; le CSS choisit (pas de saut au chargement)
+  return (
+    <>
+      <div className="hidden lg:block max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-3 gap-4">
           {items.map((item) => renderCard(item, "horizontal"))}
         </div>
       </div>
-    );
-  }
 
-  return (
-    <div className="overflow-hidden" ref={emblaRef}>
-      <div className="flex">
-        {items.map((item) => {
-          const format = getMediaFormat(getGallery(item));
-          return (
-            <div key={getKey(item)} className={`flex-none px-1.5 ${format === "vertical" ? "w-[55%]" : "w-[80%]"}`}>
-              {renderCard(item, format)}
-            </div>
-          );
-        })}
+      <div className="lg:hidden overflow-hidden" ref={emblaRef}>
+        <div className="flex">
+          {items.map((item) => {
+            const format = getMediaFormat(getGallery(item));
+            return (
+              <div key={getKey(item)} className={`flex-none px-1.5 ${format === "vertical" ? "w-[55%]" : "w-[80%]"}`}>
+                {renderCard(item, format)}
+              </div>
+            );
+          })}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

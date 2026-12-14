@@ -86,7 +86,7 @@ export default function About({ content, aboutImageUrl, socials }: AboutProps) {
                   style={{ transitionDelay: `${400 + i * 100}ms` }}
                 >
                   <p className="font-serif text-3xl md:text-4xl font-medium text-terracotta-500">
-                    {stat.value.toLocaleString()}{stat.suffix}
+                    {stat.value.toLocaleString(lang === "fr" ? "fr-FR" : "en-US")}{stat.suffix}
                   </p>
                   <p className="font-sans text-xs text-brown-400 mt-1 leading-snug">
                     {stat.label}

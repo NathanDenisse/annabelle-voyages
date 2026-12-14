@@ -24,6 +24,18 @@ export function resolveMediaUrl(url: string): string {
   return `${MEDIA_BASE_URL}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
+/** URL de l'aperçu léger (6 s, sans son) d'une vidéo hébergée chez nous, ou null s'il n'y en a pas. */
+export function previewUrl(url: string | undefined): string | null {
+  if (!url || !url.startsWith(`${MEDIA_BASE_URL}/`) || !/\.mp4$/i.test(url) || /-preview\.mp4$/i.test(url)) return null;
+  return url.replace(/\.mp4$/i, "-preview.mp4");
+}
+
+/** URL du poster (image fixe) d'une vidéo de fond hébergée chez nous (accueil, prochain voyage). */
+export function posterUrl(url: string | undefined): string | undefined {
+  if (!url || !url.startsWith(`${MEDIA_BASE_URL}/`) || !/\.mp4$/i.test(url)) return undefined;
+  return url.replace(/\.mp4$/i, "-poster.jpg");
+}
+
 /** Réécrit récursivement toutes les URLs de médias d'un document Firestore. */
 export function resolveMediaDeep<T>(value: T): T {
   if (typeof value === "string") return resolveMediaUrl(value) as unknown as T;

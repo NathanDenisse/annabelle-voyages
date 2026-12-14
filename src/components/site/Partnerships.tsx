@@ -1,8 +1,7 @@
 "use client";
 
-import { useRef, useState, useEffect, memo, useCallback } from "react";
-import { useInView } from "framer-motion";
-import Image from "next/image";
+import { useRef, useState, memo, useCallback } from "react";
+import { useInView, AnimatePresence } from "framer-motion";
 import { useLanguage } from "@/hooks/useLanguage";
 import { t } from "@/lib/i18n";
 import { Partnership, SiteContent } from "@/types";
@@ -10,6 +9,7 @@ import ScrollTeaser from "./ScrollTeaser";
 import { getYouTubeId } from "@/lib/storage";
 import ItemModal from "./ItemModal";
 import MediaCarousel, { CardFormat } from "./MediaCarousel";
+import CardPreview from "./CardPreview";
 
 interface PartnershipsProps {
   items: Partnership[];
@@ -26,17 +26,10 @@ const PartnershipCard = memo(function PartnershipCard({
   item: Partnership;
   lang: "fr" | "en";
   format: CardFormat;
-  onClick: () => void;
+  onClick: (item: Partnership) => void;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [isVisible, setIsVisible] = useState(false);
-  const [mp4Ready, setMp4Ready] = useState(false);
-
   const firstMedia = item.gallery[0] ?? null;
-  const isMp4 = firstMedia?.platform === "mp4";
-  const isYouTube = firstMedia?.type === "video" && !isMp4;
-  const youtubeId = isYouTube ? getYouTubeId(firstMedia.url) : null;
 
   const coverImage = (() => {
     if (!firstMedia) return item.logoUrl || null;
@@ -49,55 +42,17 @@ const PartnershipCard = memo(function PartnershipCard({
   const aspectClass = format === "vertical" ? "aspect-[9/16]" : "aspect-[16/10]";
   const mediaCount = item.gallery.length;
 
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => setIsVisible(entry.isIntersecting),
-      { rootMargin: "50px" }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (isVisible) { video.play().catch(() => {}); } else { video.pause(); }
-  }, [isVisible]);
-
   return (
     <div
       ref={cardRef}
-      onClick={onClick}
-      className={`group relative rounded-2xl overflow-hidden border border-white/10 hover:border-terracotta-500/40 cursor-pointer shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all duration-300 ${aspectClass}`}
+      onClick={() => onClick(item)}
+      role="button"
+      tabIndex={0}
+      aria-label={item.name}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(item); } }}
+      className={`group relative rounded-2xl overflow-hidden border border-white/10 hover:border-terracotta-500/40 cursor-pointer shadow-lg transition-all duration-300 [@media(hover:hover)]:hover:shadow-xl [@media(hover:hover)]:hover:-translate-y-1 ${aspectClass}`}
     >
-      {coverImage ? (
-        <Image src={coverImage} alt={item.name} fill
-          className={`object-cover transition-opacity duration-700 ${mp4Ready ? "opacity-0" : "opacity-100"}`}
-          loading="lazy" />
-      ) : (
-        <div className="absolute inset-0 bg-gradient-to-br from-[#4A3230] to-[#2A1815]" />
-      )}
-
-      {/* MP4 autoplay */}
-      {isMp4 && firstMedia.url && isVisible && (
-        <video ref={videoRef} src={firstMedia.url}
-          autoPlay muted loop playsInline preload="metadata"
-          onCanPlay={() => setMp4Ready(true)}
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${mp4Ready ? "opacity-100" : "opacity-0"}`}
-        />
-      )}
-
-      {/* YouTube autoplay embed */}
-      {isYouTube && youtubeId && isVisible && (
-        <iframe
-          src={`https://www.youtube.com/embed/${youtubeId}?autoplay=1&mute=1&loop=1&playlist=${youtubeId}&controls=0&showinfo=0&modestbranding=1&rel=0&playsinline=1&vq=small`}
-          allow="autoplay; encrypted-media"
-          className="absolute inset-0 w-full h-full border-none pointer-events-none"
-          loading="lazy"
-        />
-      )}
+      <CardPreview containerRef={cardRef} media={firstMedia} cover={coverImage} alt={item.name} />
 
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none z-10" />
 
@@ -128,6 +83,7 @@ export default function Partnerships({ items, content }: PartnershipsProps) {
 
   const visible = items.filter((item) => item.visible !== false);
 
+  const closeModal = useCallback(() => setSelectedPartnership(null), []);
   const getGallery = useCallback((item: Partnership) => item.gallery, []);
   const getKey = useCallback((item: Partnership) => item.id, []);
 
@@ -138,7 +94,7 @@ export default function Partnerships({ items, content }: PartnershipsProps) {
         item={item}
         lang={lang}
         format={format}
-        onClick={() => setSelectedPartnership(item)}
+        onClick={setSelectedPartnership}
       />
     ),
     [lang]
@@ -177,14 +133,17 @@ export default function Partnerships({ items, content }: PartnershipsProps) {
         </div>
       </section>
 
+      <AnimatePresence>
       {selectedPartnership && (
         <ItemModal
+          key={selectedPartnership.id}
           gallery={selectedGallery}
           title={selectedPartnership.name}
           description={t(selectedPartnership.description, lang)}
-          onClose={() => setSelectedPartnership(null)}
+          onClose={closeModal}
         />
       )}
+      </AnimatePresence>
     </>
   );
 }

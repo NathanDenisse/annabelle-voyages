@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import { Instagram, Youtube, ChevronDown } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useBackgroundVideo } from "@/hooks/useVideoPlayback";
+import { posterUrl } from "@/lib/media";
 import { t } from "@/lib/i18n";
 import { SiteContent, SocialLinks } from "@/types";
 import TikTokIcon from "@/components/icons/TikTokIcon";
@@ -20,45 +22,8 @@ export default function Hero({ content, socials }: HeroProps) {
 
   const videoUrl = content.heroVideoUrl || null;
 
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !videoUrl) return;
-
-    const tryPlay = () => {
-      if (!video.paused) return;
-      video.muted = true;
-      video.play().catch(() => {});
-    };
-
-    tryPlay();
-    const t1 = setTimeout(tryPlay, 500);
-
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") tryPlay();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-
-    return () => {
-      clearTimeout(t1);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [videoUrl]);
-
-  // Touch sur la section hero — force le play au premier contact (Low Power Mode)
-  useEffect(() => {
-    const section = sectionRef.current;
-    const video = videoRef.current;
-    if (!section || !video) return;
-
-    const onTouch = () => {
-      if (!video.paused) return;
-      video.muted = true;
-      video.play().catch(() => {});
-    };
-
-    section.addEventListener("touchstart", onTouch, { passive: true });
-    return () => section.removeEventListener("touchstart", onTouch);
-  }, []);
+  const { near } = useBackgroundVideo(sectionRef, videoRef, videoUrl);
+  const poster = posterUrl(videoUrl || undefined);
 
   const scrollToPortfolio = () => {
     document.querySelector("#portfolio")?.scrollIntoView({ behavior: "smooth" });
@@ -71,15 +36,19 @@ export default function Hero({ content, socials }: HeroProps) {
     >
       {/* ── Vidéo — fade-in indépendant du contenu texte ── */}
       <div className="absolute inset-0">
+        {poster && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={poster} alt="" aria-hidden="true" fetchPriority="high" className="absolute inset-0 w-full h-full object-cover" />
+        )}
         <video
           ref={videoRef}
           id="hero-video"
-          src={videoUrl || undefined}
-          autoPlay
+          src={near && videoUrl ? videoUrl : undefined}
+          poster={poster}
           muted
           loop
           playsInline
-          preload="metadata"
+          preload="auto"
           {...{ "webkit-playsinline": "true" }}
           onCanPlay={() => setVideoReady(true)}
           onPlaying={() => setVideoReady(true)}
@@ -87,8 +56,8 @@ export default function Hero({ content, socials }: HeroProps) {
             videoReady ? "opacity-100" : "opacity-0"
           }`}
         />
-        <div className={`absolute inset-0 bg-gradient-to-b from-black/40 via-black/15 to-black/60 transition-opacity duration-[800ms] ease-out ${videoReady ? "opacity-100" : "opacity-0"}`} />
-        <div className={`absolute inset-0 bg-black/10 transition-opacity duration-[800ms] ease-out ${videoReady ? "opacity-100" : "opacity-0"}`} />
+        <div className={`absolute inset-0 bg-gradient-to-b from-black/40 via-black/15 to-black/60 transition-opacity duration-[800ms] ease-out ${videoReady || poster ? "opacity-100" : "opacity-0"}`} />
+        <div className={`absolute inset-0 bg-black/10 transition-opacity duration-[800ms] ease-out ${videoReady || poster ? "opacity-100" : "opacity-0"}`} />
       </div>
 
       {/* ── Contenu — toujours visible, jamais conditionné à videoReady ── */}

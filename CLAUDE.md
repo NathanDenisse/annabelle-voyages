@@ -33,7 +33,9 @@ No test suite is configured.
 
 **Key path alias:** `@/*` → `./src/*`
 
-**Rendering:** The homepage (`page.tsx`) uses `export const dynamic = "force-dynamic"` and is fully client-side (`"use client"`). All data comes from Firestore real-time listeners, not SSR. Heavy sections (Portfolio, Partnerships, etc.) are lazy-loaded with `React.lazy` + `Suspense`.
+**Rendering:** `src/app/page.tsx` is a server component (ISR, `revalidate = 300`). It loads Firestore data through the REST API (`src/lib/server-data.ts`) so the initial HTML contains the real content (SEO), then passes it to `src/components/site/HomeClient.tsx`, whose hooks (`useFirestore.ts`, optional `initial` argument) take over with real-time listeners. Avoid anything that renders differently on server and client (e.g. `toLocaleString()` without an explicit locale) — it causes hydration errors.
+
+**Video playback (`src/hooks/useVideoPlayback.ts`):** card previews (`CardPreview.tsx`) only play for the most visible card(s) (1 on mobile, 2 on desktop) and are unloaded otherwise; Hero/NextTrip background videos pause off-screen; any overlay (`VideoPlayer.tsx` in `ExpandedVideo` / `ItemModal`) calls `useOverlayOpen()` which pauses everything behind it. No autoplay with Save-Data or prefers-reduced-motion. Mobile carousel vs desktop grid is chosen in CSS (`lg:hidden` / `hidden lg:block`).
 
 **Component organization:** `src/components/site/` = public-facing sections, `src/components/admin/` = dashboard UI. Types live in `src/types/index.ts`.
 
@@ -88,7 +90,8 @@ Les médias sont sur **Vercel Blob** (store `annabelle-media`, plan gratuit : 1 
 
 - `MediaUploader` / `GalleryEditor` → compression côté navigateur (`browser-image-compression`) → `src/lib/storage.ts` (`putBlob`) → upload direct vers Blob avec un jeton délivré par `/api/blob-upload`. Cette route vérifie le jeton Firebase Auth de l'admin (`src/lib/server-auth.ts`, API Identity Toolkit, sans clé secrète).
 - Suppression : `/api/blob-delete` (même vérification, limitée à notre store).
-- Vidéos : 100 Mo max, privilégier YouTube pour les longues vidéos. Limite gratuite du store : 1 Go au total.
+- Vidéos : 100 Mo max, privilégier YouTube pour les longues vidéos. Limites gratuites : 1 Go stocké, **10 Go de transfert/mois** (au-delà, Vercel coupe le store jusqu'au mois suivant).
+- Versions légères déjà en ligne pour les médias existants : vidéo complète 720p ~2,5 Mbit/s, aperçu `…-preview.mp4` (6 s, muet, 480p) utilisé par les cartes, poster `…-poster.jpg` pour les vidéos de fond (`previewUrl` / `posterUrl` dans `src/lib/media.ts`). Une vidéo envoyée depuis l'admin n'a pas d'aperçu : la carte affiche alors la miniature seule (repli automatique).
 - **Anciennes URLs** : Firestore contient encore des URLs `firebasestorage.googleapis.com`. `src/lib/media.ts` les réécrit à la lecture (`resolveMediaDeep`, appelé dans `fromTimestamp`) vers `NEXT_PUBLIC_MEDIA_BASE_URL` (défaut : le store Blob) et remplace `.mov` par `.mp4`.
 - Sauvegarde des originaux Firebase : `~/Autres/annabelle-voyages-backup/` (hors dépôt).
 
